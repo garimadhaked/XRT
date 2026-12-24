@@ -272,6 +272,27 @@ get_ml_timeline_settings_buffer_config()
 }
 
 inline bool
+get_static_instrumentation()
+{
+  static bool value = detail::get_bool_value("Debug.static_instrumentation", false);
+  return value;
+}
+
+inline std::string
+get_static_instrumentation_settings_buffer_size()
+{
+  static std::string value = detail::get_string_value("Static_instrumentation_settings.buffer_size", "1920K");
+  return value;
+}
+
+inline std::string
+get_static_instrumentation_settings_buffer_config()
+{
+  static std::string value = detail::get_string_value("Static_instrumentation_settings.buffer_config", "");
+  return value;
+}
+
+inline bool
 get_aie_halt()
 {
   static bool value = detail::get_bool_value("Debug.aie_halt", false);

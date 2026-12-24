@@ -421,6 +421,53 @@ finish_flush_device(void* handle)
 
 } // end namespace xrt_core::xdp::ml_timeline
 
+namespace xrt_core::xdp::static_instrumentation {
+
+std::function<void (void*)> update_device_cb;
+std::function<void (void*)> finish_flush_device_cb;
+
+void
+register_callbacks(void* handle)
+{ 
+  #if defined(XDP_CLIENT_BUILD)
+    using ftype = void (*)(void*);
+
+    update_device_cb = reinterpret_cast<ftype>(xrt_core::dlsym(handle, "updateDeviceStaticInstr"));
+    finish_flush_device_cb = reinterpret_cast<ftype>(xrt_core::dlsym(handle, "finishflushDeviceStaticInstr"));
+
+  #else
+    (void)handle;
+  #endif
+
+}
+
+
+void
+load()
+{
+  static xrt_core::module_loader
+  xdp_static_instrumentation_loader("xdp_static_instrumentation_plugin",
+                         register_callbacks,
+                         warning_callbacks_empty);
+}
+
+// Make connections
+void
+update_device(void* handle)
+{
+  if (update_device_cb)
+    update_device_cb(handle);
+}
+
+void
+finish_flush_device(void* handle)
+{
+  if (finish_flush_device_cb)
+    finish_flush_device_cb(handle);
+}
+
+} // end namespace xrt_core::xdp::static_instrumentation
+
 namespace xrt_core::xdp::pl_deadlock {
 
 std::function<void (void*)> update_device_cb;
@@ -701,6 +748,7 @@ update_device(void* handle, bool hw_context_flow)
    */
   #ifdef _WIN32
   if (xrt_core::config::get_ml_timeline()
+      || xrt_core::config::get_static_instrumentation()
       || xrt_core::config::get_aie_profile()
       || xrt_core::config::get_aie_dtrace()
       || xrt_core::config::get_aie_trace()
@@ -720,11 +768,24 @@ update_device(void* handle, bool hw_context_flow)
   }
   #endif
 
-  load_once_and_update(xrt_core::config::get_ml_timeline,
+  load_once_and_update(
+           []() {
+            // Do not load ML Timeline when Static Instrumentation is enabled,
+            // as both reuse the same debug buffer flow.
+            return xrt_core::config::get_ml_timeline()
+                   && !xrt_core::config::get_static_instrumentation();
+           },
 		       xrt_core::xdp::ml_timeline::load,
 		       xrt_core::xdp::ml_timeline::update_device,
 		       "Failed to load ML Timeline library. Caught exception ",
 		       "Failed to setup for ML Timeline. Caught exception ",
+		       handle);
+
+  load_once_and_update(xrt_core::config::get_static_instrumentation,
+		       xrt_core::xdp::static_instrumentation::load,
+		       xrt_core::xdp::static_instrumentation::update_device,
+		       "Failed to load Static Instrumentation library. Caught exception ",
+		       "Failed to setup for Static Instrumentation. Caught exception ",
 		       handle);
 
   load_once_and_update(xrt_core::config::get_aie_halt,
@@ -920,8 +981,11 @@ finish_flush_device(void* handle)
 
 #ifdef XDP_CLIENT_BUILD
 
-  if (xrt_core::config::get_ml_timeline())
+  if (xrt_core::config::get_ml_timeline()
+      && !xrt_core::config::get_static_instrumentation())
     xrt_core::xdp::ml_timeline::finish_flush_device(handle);
+  if (xrt_core::config::get_static_instrumentation())
+    xrt_core::xdp::static_instrumentation::finish_flush_device(handle);
   if (xrt_core::config::get_aie_halt())
     xrt_core::xdp::aie::halt::finish_flush_device(handle);
   if (xrt_core::config::get_aie_profile())
